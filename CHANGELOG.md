@@ -4,6 +4,13 @@ CalcShelf was called **CAS Touch** up to 2.6.1, and began as **TI-89 Touch** (1.
 
 ## Unreleased
 
+- **TI-Nspire solver, easier to use:**
+  - **Search:** finds Greek letters by name (kappa, lambda or lamda, tau …), descriptions and several words at once, with name matches listed first.
+  - **Pick a formula:** menu > Show > Pick a formula lists just that formula's variables.
+  - **Values are not lost by accident:** del, an empty enter and esc no longer clear a value; Reset asks twice; Undo last change.
+  - **Units:** densities stay in 1/cm³, masses can be entered in m₀, and differences such as E_F − E_Fi draw properly.
+  - **Conditions:** a formula's condition (N_d > N_a) is checked against its answer, so no negative net doping.
+  - **Builds:** `build.js --only module.json` builds the solver for any formula module, with its sections as topics.
 - **Module formulas in Formulas:** const → Formulas now lists every formula of the installed modules, with a chip for each module (Optics, Machinist, Computer Science, Periodic Table) and the module section under each title. A module formula that repeats a built-in one is listed once. The list draws each formula's maths as it scrolls into view, so the longer list stays quick.
 - **Trig folded into Formulas:** the separate Trig tab is gone. The triangle solver and the trig identities head the **Trigonometry** formulas; the main menu's Constants & formulas and the CAS menu's Trigonometry entries open them there.
 - **Headings stay put:** in Constants, Formulas and Convert (in the sheet and the Unit Converter tab), the tabs, the search box and the category chips stay at the top while the list scrolls.
