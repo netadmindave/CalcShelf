@@ -5,7 +5,9 @@ import sys, os, math
 from lupa import lua51
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = open(os.path.join(HERE, 'out', 'CalcShelf-Solver.lua'), encoding='utf-8').read()
+# another build: SOLVER_LUA=path/to/X-Solver.lua SOLVER_EXAMPLES=path/to/examples.py python3 test_solver.py
+SRC = open(os.environ.get('SOLVER_LUA') or os.path.join(HERE, 'out', 'CalcShelf-Solver.lua'), encoding='utf-8').read()
+EXAMPLES = os.environ.get('SOLVER_EXAMPLES') or os.path.join(HERE, 'test_examples.py')
 
 MOCK = r'''
 platform = { apiLevel = '2.4', window = { invalidate = function() end, width = function() return 318 end, height = function() return 212 end } }
@@ -54,7 +56,7 @@ function set(i, v) _G.__user = _G.__user end
 findQ = G.findQ
 
 def run(title, inputs, expect):
-    L.execute('MENU[1][2][2]()')
+    L.execute('resetForTest()')
     user = {}
     for (b, s, w), v in inputs.items():
         qi = findQ(b, s, w)
@@ -80,7 +82,56 @@ if '--list' in sys.argv:
         q = Q[i]; print(i, q[1], q[2], '|', q[3], '|', q[6])
     sys.exit(0)
 
-exec(open(os.path.join(HERE, 'test_examples.py')).read()) if os.path.exists(os.path.join(HERE, 'test_examples.py')) else None
+exec(open(EXAMPLES).read()) if os.path.exists(EXAMPLES) else None
+
+# keys and menus: nothing clears a value by accident; search finds Greek letters by name; a picked formula shows its variables
+r = L.execute(r'''
+local function find(t) for i, x in ipairs(MENU) do if x[1] == t then return x end end end
+local function item(menu, label) for i = 2, #menu do if string.find(menu[i][1], label, 1, true) then return menu[i][2] end end end
+local V, S = find('Values'), find('Show')
+resetForTest(); on.escapeKey(); on.escapeKey()
+-- search by Greek name: kappa / lambda / lamda
+local out = {}
+for _, w in ipairs({ 'kappa', 'lambda', 'lamda', 'tau p', 'extinction' }) do
+  for c in w:gmatch('.') do on.charIn(c) end
+  local _, _, _, rows = stateForTest(); local n = 0; for _, r in ipairs(rows) do if r.qi then n = n + 1 end end
+  out[#out + 1] = w .. '=' .. n
+  on.clearKey()
+end
+-- set a value, then try to lose it: del, an empty enter, esc in the entry box
+local _, _, _, rows = stateForTest(); local qi; for _, r in ipairs(rows) do if r.qi then qi = r.qi; break end end
+on.charIn('5'); on.enterKey()
+local u = stateForTest(); for k in pairs(u) do qi = k end; local had = u[qi]
+on.backspaceKey(); u = stateForTest(); local afterDel = u[qi]
+on.enterKey(); on.clearKey(); on.enterKey(); u = stateForTest(); local afterEmpty = u[qi]
+on.enterKey(); on.charIn('9'); on.escapeKey(); u = stateForTest(); local afterEsc = u[qi]
+-- reset asks twice; undo brings the values back
+item(V, 'Reset')(); u = stateForTest(); local afterReset1 = u[qi]
+item(V, 'Reset')(); u = stateForTest(); local afterReset2 = u[qi]
+item(V, 'Undo')(); u = stateForTest(); local afterUndo = u[qi]
+-- pick a formula: its variables only
+item(S, 'Pick a formula')(); for c in (PICK_WORD or 'snell'):gmatch('.') do on.charIn(c) end
+local _, m1, _, _, _, fp = stateForTest(); local picked = #fp.list
+on.enterKey(); local _, m2, _, rows2, focus = stateForTest(); local nv = 0; for _, r in ipairs(rows2) do if r.qi then nv = nv + 1 end end
+on.escapeKey(); local _, _, _, _, focus2 = stateForTest()
+return table.concat(out, ', '), tostring(had ~= nil and afterDel == had and afterEmpty == had and afterEsc == had) .. ' ' .. tostring(had) .. ' ' .. tostring(afterDel) .. ' ' .. tostring(afterEmpty) .. ' ' .. tostring(afterEsc),
+  tostring(afterReset1 == had and afterReset2 == nil and afterUndo == had), m1 .. '/' .. picked .. '/' .. m2 .. '/' .. nv .. '/' .. tostring(focus ~= nil and focus2 == nil)
+''')
+print('search counts:', r[0])
+check('Greek names find κ, λ (both spellings), several words, descriptions', all(int(x.split('=')[1]) > 0 for x in r[0].split(', ')), r[0])
+check('del, an empty enter and esc keep a value', r[1].startswith('true'), r[1])
+check('reset asks twice; undo brings values back', r[2] == 'true')
+check('pick a formula shows only its variables, esc leaves it', r[3].startswith('pick/') and r[3].endswith('/true') and r[3].split('/')[2] == 'list', r[3])
+
+# a name match is listed before a match only in a description
+r = L.execute(r'''
+resetForTest(); on.escapeKey(); on.escapeKey()
+for c in ('intrinsic'):gmatch('.') do on.charIn(c) end
+local _, _, _, rows = stateForTest(); local first; for _, r in ipairs(rows) do if r.qi then first = r.qi; break end end
+on.clearKey()
+return Q[first][3]
+''')
+check('search lists name matches first ("intrinsic" → %s)' % r, 'ntrinsic' in r)
 
 # the UI paints in every mode without errors
 L.execute(r'''
@@ -88,9 +139,10 @@ buildRows(); on.paint(GC)
 on.charIn('n'); on.paint(GC); on.escapeKey()
 on.arrowDown(); on.enterKey(); on.paint(GC); on.charIn('2'); on.enterKey(); on.paint(GC)
 on.arrowRight(); on.paint(GC)
-MENU[3][4][2](); on.paint(GC); on.escapeKey()
-MENU[3][3][2](); on.paint(GC); on.escapeKey()
-MENU[2][2][2](); on.paint(GC); MENU[2][5][2]()
+MENU[2][2][2](); on.paint(GC); on.charIn('l'); on.paint(GC); on.enterKey(); on.paint(GC); on.escapeKey()
+MENU[2][6][2](); on.paint(GC); on.escapeKey()
+MENU[2][3][2](); on.paint(GC); on.escapeKey()
+MENU[3][2][2](); on.paint(GC); MENU[3][#MENU[3]][2]()
 local s = on.save(); on.restore(s); on.paint(GC)
 ''')
 check('UI paints in list, search, edit, detail, help and menu states', True)

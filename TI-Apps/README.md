@@ -16,10 +16,12 @@ Units are written in each prompt and answer (`λ nm`, `f mm`, `n_i 1/cm^3`): ent
 
 Send `CalcShelf-Solver.tns` with TI-Nspire Computer Link or the TI-Nspire Student/Teacher Software, then open it.
 
-- **▲ ▼** select a variable. **enter** sets its value or, on a calculated value, shows the formula, the rearranged form and the values used.
-- Start typing a number to set the selected value. Type letters to search. **esc** clears the search.
-- **◀ ▶** change the unit, both in the list and in the entry box.
-- **del** clears a value. **menu** has reset, ignore a variable, the Optics, Optoelectronics and Semiconductors topics, and help.
+- **Find a variable:** type its name, its symbol or a Greek letter by name (*kappa*, *lambda* or *lamda*, *mu*, *tau p* …). Several words narrow it down, and name matches come first. **esc** clears the search.
+- **Set a value:** **enter** on a variable, type the number (`1e16`, `1550e-9`, `2*pi` …), **enter**. **◀ ▶** in the entry box change the unit; masses can be typed in m₀. After a search, setting a value takes you back to the full list.
+- **Work through one formula:** **menu > Show > Pick a formula…**, type part of its name, **enter**: only its variables are listed. **esc** goes back to all variables.
+- **See how a result was found:** **enter** on a calculated (blue) value shows the formula, the rearranged form and the values used.
+- **Your values are not lost by accident:** del only edits a search, an empty **enter** or **esc** leaves a value as it was, and **Reset all values** asks twice. Clear one value with **menu > Values > Clear this value**; **Undo last change** brings values back.
+- **menu** also has the topics (choose which parts of the set are used), ignore a variable, and help.
 
 Values are saved with the document.
 

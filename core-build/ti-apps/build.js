@@ -1,12 +1,17 @@
-// Builds the TI-Nspire CX II version of the Variable Solver: CalcShelf's optics, optoelectronics and semiconductor
-// formulas, linked through the same quantities as the app's Variable Solver, rearranged by Giac for every variable
-// they can be solved for, and written as Lua data into solver.lua. Then luna packs it into CalcShelf-Solver.tns.
-//   node core-build/nspire-solver/build.js [out-dir]
-// Needs core-build/nspire-solver/luna (or `luna` on the PATH) for the .tns; without it only solver.lua is written.
+// Builds the TI-Nspire CX II version of the Variable Solver, rearranged by Giac for every variable the formulas can be
+// solved for, and written as Lua data into solver.lua. Then luna packs it into a .tns.
+//   node core-build/ti-apps/build.js [out-dir]
+//       CalcShelf's optics, optoelectronics and semiconductor formulas → CalcShelf-Solver.tns
+//   node core-build/ti-apps/build.js [out-dir] --only path/to/module.json
+//       just that module's formulas (each of its sections is a topic) → <module id>-Solver.tns; also --name, --title
+// Needs core-build/ti-apps/luna (or `luna` on the PATH) for the .tns; without it only the .lua is written.
 'use strict';
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '../..'), WWW = ROOT + '/app/www';
-const OUT = path.resolve(process.argv[2] || __dirname + '/out');
+const argv = process.argv.slice(2);
+const opt = (k) => { const i = argv.indexOf(k); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
+const ONLY = opt('--only'), NAME_OPT = opt('--name'), TITLE_OPT = opt('--title');
+const OUT = path.resolve(argv[0] || __dirname + '/out');
 fs.mkdirSync(OUT, { recursive: true });
 
 /* ---------------------------------------------------------------- the app's own code, outside a browser */
@@ -17,15 +22,21 @@ require(WWW + '/data/quantities.js');
 require(WWW + '/data/formulas.js');
 global.UI = { el: () => ({}), toast: () => {}, renderTex: () => {}, Sheet: {} };
 const optics = JSON.parse(fs.readFileSync(WWW + '/modules/optics.json', 'utf8'));
-global.Modules = { list: [{ m: optics }] };
+const only = ONLY ? JSON.parse(fs.readFileSync(path.resolve(ONLY), 'utf8')) : null;
+global.Modules = { list: [{ m: only || optics }] };
 const LIB_OPTICS = /^Optics:/;
-global.FORMULAS = global.FORMULAS.filter((f) => LIB_OPTICS.test(f.cat));
+global.FORMULAS = only ? [] : global.FORMULAS.filter((f) => LIB_OPTICS.test(f.cat));
 require(WWW + '/js/varsolver.js');
 const { VS } = global.VarSolver;
 VS.build();
+const NAME = NAME_OPT || (only ? only.id + '-Solver' : 'CalcShelf-Solver');
+const TITLE = TITLE_OPT || (only ? only.name : 'CalcShelf Solver');
+const ABOUT = only ? (only.description || only.name) + ' ' + 'Enter the values you know: each formula left with one unknown is solved, and its result feeds the others.'
+  : 'Every optics, optoelectronics and semiconductor formula from CalcShelf, in one list. Enter the values you know: each formula left with one unknown is solved, and its result feeds the others.';
 
 /* ---------------------------------------------------------------- topics */
-const TOPIC = {
+const TOPIC_NAMES = only ? only.sections.filter((x) => x.items.some((i) => i.type === 'formula')).map((x) => x.title) : ['Optics', 'Optoelectronics', 'Semiconductors'];
+const TOPIC = only ? Object.fromEntries(TOPIC_NAMES.map((t, i) => [t, i + 1])) : {
   'Light & photons': 1, Geometric: 1, Diffraction: 1, 'Gaussian beams': 1, 'Cavities & films': 1, Fibers: 1, 'Frequency combs': 1, Materials: 1,
   'Rays, waves & Fourier': 1, 'Beams & resonators': 1, 'EM, polarization & layers': 1, Waveguides: 1, 'Classical optics': 1,
   Detection: 2, 'Photons & atoms': 2, 'Lasers & amplifiers': 2, 'Semiconductor photonics': 2, 'Acousto-, electro- & nonlinear': 2,
@@ -95,6 +106,8 @@ function plainTex(t) {
 }
 function symParts(tex) {
   const t = String(tex || '');
+  // a difference such as E_F − E_Fi is shown whole, not split at its first subscript
+  if (/^[^{}]*(\{[^{}]*\}[^{}]*)*[-−][^{}]*/.test(t) && /[-−]/.test(t.replace(/\{[^{}]*\}/g, ''))) return [plainTex(t).replace(/-/g, '−'), ''];
   const m = /^(.*?)(?:_\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}|_(\\?[A-Za-z0-9]+))(.*)$/.exec(t);
   if (!m) return [plainTex(t), ''];
   return [plainTex(m[1] + (m[4] || '')), plainTex(m[2] != null ? m[2] : m[3])];
@@ -112,6 +125,8 @@ function firstUnit(name, sym, list) {
     else if (/waist|beam radius|beam width|core|mode-field|spot|period|spacing|pitch|slit|groove|depletion|diffusion|channel|base width|emitter|penetration|thickness|width|depth|X_[np]|speckle|fringe|zone|ring|Λ|1\/e|drift|layer|gap|Rayleigh|grating|film/i.test(n)) pick('µm');
     else if (/screen distance|propagation|far field|dispersion length|transfer length|fib(er|re) length|link|span|distance travelled|nonlinear length|walk-off|coherence length/i.test(n)) pick('m');
     else pick('mm');
+  } else if (has('m₀') && /effective mass|reduced|particle mass|m\^\*|m_[a-z]+\^\*|μ\^\*/i.test(n)) {
+    pick('m₀');
   } else if (has('fs') && has('ns')) {
     if (/pulse period|repetition|round-trip time|round trip/i.test(n)) pick('ns');
     else if (/pulse|duration|delay|width|FWHM|period of|round|cycle|walk|coherence time|τ_p|chirp/i.test(n)) pick('fs');
@@ -131,6 +146,8 @@ function unitList(u) {
   if (PREF.includes(u)) { alts = PREF.filter((p) => p === u || alts.includes(p)).concat(alts.filter((a) => !PREF.includes(a))); } else alts.unshift(u);
   const out = [];
   for (const a of alts) { try { const f = Units.parse(a).f; if (isFinite(f) && f > 0 && !out.some((o) => o[0] === a)) out.push([a, f]); } catch (e) { /* skip */ } }
+  // masses can also be typed in electron masses (m* = 1.08 m₀)
+  if (out.length && out[0][0] === 'kg') out.splice(1, 0, ['m₀', 9.1093837015e-31]);
   return out.slice(0, 8);
 }
 
@@ -169,7 +186,12 @@ function unitList(u) {
 
   const L = [];   // Lua source lines
   const str = (s) => JSON.stringify(String(s == null ? '' : s)).replace(/\\u([0-9a-f]{4})/g, (mm, h) => String.fromCharCode(parseInt(h, 16)));
-  L.push('-- generated by core-build/nspire-solver/build.js from CalcShelf ' + JSON.parse(fs.readFileSync(WWW + '/modules/optics.json', 'utf8')).version + ' (optics module) — do not edit');
+  L.push('-- generated by core-build/ti-apps/build.js from ' + (only ? only.name + ' ' + only.version : 'CalcShelf ' + optics.version + ' (optics module)') + ' — do not edit');
+  L.push('APP_TITLE=' + str(TITLE)); L.push('APP_ABOUT=' + str(ABOUT));
+  L.push('TOPICS={' + TOPIC_NAMES.map(str).join(',') + '}');
+  // which formula set saved values belong to: values saved by another build are not restored onto the wrong variables
+  let hsh = 0; for (const ch of ids.join('|')) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+  L.push('DATA_ID=' + str(NAME + '-' + hsh.toString(36)));
   L.push('Q={');
   for (const id of ids) {
     const q = VS.Q[id];
@@ -225,14 +247,14 @@ function unitList(u) {
   L.push('}');
   if (worker) await worker.terminate();
   fs.writeFileSync(CACHE, JSON.stringify(cache));
-  fs.writeFileSync(OUT + '/solver-data.json', JSON.stringify(DATA));
+  if (!only) fs.writeFileSync(OUT + '/solver-data.json', JSON.stringify(DATA));
   stats.timeouts = timeouts;
   const data = L.join('\n') + '\n';
   const app = fs.readFileSync(__dirname + '/solver.lua', 'utf8');
   const lua = app.replace('--[[DATA]]', () => data);
-  fs.writeFileSync(OUT + '/CalcShelf-Solver.lua', lua);
+  fs.writeFileSync(OUT + '/' + NAME + '.lua', lua);
   console.log(JSON.stringify(stats), (lua.length / 1024).toFixed(0) + ' KB of Lua');
   const luna = [__dirname + '/luna', 'luna'].find((p) => { try { execFileSync(p, [], { stdio: 'ignore' }); return true; } catch (e) { return e.status != null; } });
-  if (luna) { execFileSync(luna, [OUT + '/CalcShelf-Solver.lua', OUT + '/CalcShelf-Solver.tns']); console.log('wrote', OUT + '/CalcShelf-Solver.tns'); }
-  else console.log('luna not found: wrote', OUT + '/CalcShelf-Solver.lua only');
+  if (luna) { execFileSync(luna, [OUT + '/' + NAME + '.lua', OUT + '/' + NAME + '.tns']); console.log('wrote', OUT + '/' + NAME + '.tns'); }
+  else console.log('luna not found: wrote', OUT + '/' + NAME + '.lua only');
 })();

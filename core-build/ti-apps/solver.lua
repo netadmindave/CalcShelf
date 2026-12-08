@@ -1,5 +1,5 @@
 platform.apiLevel = '2.3'
--- CalcShelf Variable Solver for the TI-Nspire CX / CX II: optics, optoelectronics and semiconductors.
+-- CalcShelf Variable Solver for the TI-Nspire CX / CX II. The formula set (and APP_TITLE, TOPICS) comes from the data below.
 -- Enter the values you know; every formula left with one unknown is solved, its result feeds the others, and so on.
 -- Part of CalcShelf (github.com/netadmindave/CalcShelf), GPL-3.0-or-later. The formula data below is generated.
 
@@ -53,8 +53,9 @@ end
 
 ------------------------------------------------------------------ state
 local user, userUnit, unitSel, ignored, ignoredF = {}, {}, {}, {}, {}
-local topics = { true, true, true }
-local TOPIC_NAME = { 'Optics', 'Optoelectronics', 'Semiconductors' }
+local TOPIC_NAME = TOPICS
+local topics = {}; for i = 1, #TOPICS do topics[i] = true end
+local history = {}                              -- earlier states of your values, for Undo
 local known, conflicts = {}, {}
 local FQ = {}                                   -- formulas each quantity is in
 for fi, f in ipairs(F) do for _, qi in ipairs(f[5]) do FQ[qi] = FQ[qi] or {}; table.insert(FQ[qi], fi) end end
@@ -114,11 +115,13 @@ local function evalFor(fi, k)
   return { v = best.y * fs[k], c = best.c, n = #cands }
 end
 
+-- a formula's condition (N_d > N_a …): true, false, or nil while a value in it is still unknown
 local function holds(f)
   if not f[10] then return true end
   local a = {}
   for j, qi in ipairs(f[5]) do if known[qi] then a[j] = known[qi].v / f[6][j] end end
   local y = call(f[10], a)
+  if y == nil then return nil end
   return y == true
 end
 
@@ -148,7 +151,7 @@ function solve()
         if n == 1 and real then
           local qi = f[5][unk]; local skip = Q[qi][9] or failed[fi .. ':' .. unk] or f[7][unk] == false
           if not skip and f[11] then for _, u in ipairs(f[11]) do if known[u] then skip = true end end end
-          if not skip and f[10] and not holds(f) then skip = true end
+          if not skip and f[10] and holds(f) == false then skip = true end
           if not skip then ready[#ready + 1] = { fi, unk } end
         end
       end
@@ -163,7 +166,10 @@ function solve()
         for j, q2 in ipairs(F[fi][5]) do if j ~= k and not known[q2] then ok = false end end
         if ok then
           local res = evalFor(fi, k)
-          if res then known[qi] = { v = res.v, src = 'calc', f = fi, k = k, c = res.c, n = res.n }; changed = true
+          if res then
+            known[qi] = { v = res.v, src = 'calc', f = fi, k = k, c = res.c, n = res.n }
+            -- an answer that breaks the formula's condition (a negative N_a,eff …) is not used
+            if F[fi][10] and holds(F[fi]) ~= true then known[qi] = nil; failed[fi .. ':' .. k] = true else changed = true end
           else failed[fi .. ':' .. k] = true end
         end
       end
@@ -189,6 +195,8 @@ local function unitFor(qi, si)
   if #us == 0 then return nil end
   if unitSel[qi] and us[unitSel[qi]] then return us[unitSel[qi]], unitSel[qi] end
   if si and si ~= 0 then
+    -- densities stay per cm³ (1E16 1/cm^3, as in class); others take the first unit that gives 1 … 1000, else the first
+    if us[1][1]:find('^1/cm') then return us[1], 1 end
     for i, u in ipairs(us) do local x = abs(si / u[2]); if x >= 1 and x < 1000 then return u, i end end
   end
   return us[1], 1
@@ -204,15 +212,37 @@ local mode, search, sel, top = 'list', '', 1, 1
 local rows = {}
 local edit = { qi = nil, buf = '', unit = 1, err = nil }
 local detail = { qi = nil, scroll = 0, lines = {} }
-local note = nil
+local note, confirmReset = nil, false
+local focusF = nil                               -- a formula picked from the list: only its variables are shown
+local fp = { search = '', sel = 1, top = 1, list = {} }
 local W, H = 318, 212
 
 local function lower(s) return string.lower(s or '') end
-local function matches(qi, s)
-  local q = Q[qi]
-  local hay = lower(q[1] .. q[2] .. ' ' .. q[1] .. '_' .. q[2] .. ' ' .. q[3] .. ' ' .. q[5])
-  return string.find(hay, lower(s), 1, true) ~= nil
+-- Greek letters by name, so "kappa", "lambda" or "lamda" find κ and λ
+local GREEK = { ['α'] = 'alpha', ['β'] = 'beta', ['γ'] = 'gamma', ['Γ'] = 'gamma', ['δ'] = 'delta', ['Δ'] = 'delta', ['ε'] = 'epsilon eps', ['ϵ'] = 'epsilon eps',
+  ['ζ'] = 'zeta', ['η'] = 'eta', ['θ'] = 'theta', ['Θ'] = 'theta', ['κ'] = 'kappa', ['λ'] = 'lambda lamda', ['Λ'] = 'lambda lamda', ['μ'] = 'mu', ['µ'] = 'mu',
+  ['ν'] = 'nu', ['ξ'] = 'xi', ['π'] = 'pi', ['Π'] = 'pi', ['ρ'] = 'rho', ['σ'] = 'sigma', ['Σ'] = 'sigma', ['τ'] = 'tau', ['φ'] = 'phi', ['Φ'] = 'phi', ['ϕ'] = 'phi',
+  ['χ'] = 'chi', ['ψ'] = 'psi', ['Ψ'] = 'psi', ['ω'] = 'omega', ['Ω'] = 'omega', ['ħ'] = 'hbar h-bar', ['ℓ'] = 'ell' }
+local function greekWords(s)
+  local out = {}
+  for ch in string.gmatch(s or '', '[%z\1-\127\194-\244][\128-\191]*') do if GREEK[ch] then out[#out + 1] = GREEK[ch] end end
+  return table.concat(out, ' ')
 end
+local HAY = {}
+local function hayQ(qi)
+  if not HAY[qi] then
+    local q = Q[qi]
+    local sym = q[1] .. q[2]
+    HAY[qi] = lower(sym .. ' ' .. q[1] .. '_' .. q[2] .. ' ' .. greekWords(sym) .. ' ' .. greekWords(sym):gsub('(%a+)', '%1' .. q[2]) .. ' ' .. q[3] .. ' ' .. q[4] .. ' ' .. q[5])
+  end
+  return HAY[qi]
+end
+-- every word of the search must appear (in the symbol, its Greek name, the name or the description)
+local function hasAll(hay, s)
+  for w in string.gmatch(lower(s), '%S+') do if not string.find(hay, w, 1, true) then return false end end
+  return true
+end
+local function matches(qi, s) return hasAll(hayQ(qi), s) end
 local function inScope(qi)
   for _, fi in ipairs(FQ[qi] or {}) do if active(fi) then return true end end
   return false
@@ -222,32 +252,60 @@ local function byName(a, b) return lower(Q[a][3]) < lower(Q[b][3]) end
 function buildRows()
   local keep = rows[sel] and rows[sel].qi
   rows = {}
-  local mine, calc, rest = {}, {}, {}
-  for qi = 1, #Q do
-    if inScope(qi) or user[qi] then
-      if search == '' or matches(qi, search) then
-        local k = known[qi]
-        if user[qi] then mine[#mine + 1] = qi
-        elseif k and k.src == 'calc' then calc[#calc + 1] = qi
-        elseif not (k and k.src == 'const' and search == '') then rest[#rest + 1] = qi end
+  if focusF then
+    local f = F[focusF]
+    rows[#rows + 1] = { head = f[1] }
+    rows[#rows + 1] = { eq = f[4] }
+    local seen = {}
+    for _, qi in ipairs(f[5]) do if not seen[qi] and (search == '' or matches(qi, search)) then seen[qi] = true; rows[#rows + 1] = { qi = qi } end end
+  else
+    local mine, calc, rest = {}, {}, {}
+    for qi = 1, #Q do
+      if inScope(qi) or user[qi] then
+        if search == '' or matches(qi, search) then
+          local k = known[qi]
+          if user[qi] then mine[#mine + 1] = qi
+          elseif k and k.src == 'calc' then calc[#calc + 1] = qi
+          elseif not (k and k.src == 'const' and search == '') then rest[#rest + 1] = qi end
+        end
       end
     end
+    table.sort(mine, byName); table.sort(calc, byName)
+    if search == '' then table.sort(rest, byName)
+    else
+      -- what you searched for in the symbol or the name comes before a match only in the description
+      local function score(qi) local q = Q[qi]; return hasAll(lower(q[1] .. q[2] .. ' ' .. q[1] .. '_' .. q[2] .. ' ' .. greekWords(q[1] .. q[2]) .. ' ' .. q[3]), search) and 0 or 1 end
+      table.sort(rest, function(a, b) local sa, sb = score(a), score(b); if sa ~= sb then return sa < sb end return byName(a, b) end)
+    end
+    local function sec(title, list)
+      if #list == 0 then return end
+      rows[#rows + 1] = { head = title .. ' (' .. #list .. ')' }
+      for _, qi in ipairs(list) do rows[#rows + 1] = { qi = qi } end
+    end
+    sec('Your values', mine); sec('Calculated', calc)
+    sec(search == '' and 'All variables  (type to search)' or 'Matching', rest)
   end
-  table.sort(mine, byName); table.sort(calc, byName); table.sort(rest, byName)
-  local function sec(title, list)
-    if #list == 0 then return end
-    rows[#rows + 1] = { head = title .. ' (' .. #list .. ')' }
-    for _, qi in ipairs(list) do rows[#rows + 1] = { qi = qi } end
-  end
-  sec('Your values', mine); sec('Calculated', calc)
-  sec(search == '' and 'All variables  (type to search)' or 'Matching', rest)
-  if #rows == 0 then rows[1] = { head = search == '' and 'Nothing in scope: Menu > Topics' or 'Nothing matches "' .. search .. '"' } end
+  if #rows == 0 then rows[1] = { head = search == '' and 'Nothing in scope: menu > Topics' or 'Nothing matches "' .. search .. '"' } end
   sel = 1
   if keep then for i, r in ipairs(rows) do if r.qi == keep then sel = i end end end
   if rows[sel] and not rows[sel].qi then for i = sel, #rows do if rows[i].qi then sel = i; break end end end
 end
 
 local function refresh() solve(); buildRows(); platform.window:invalidate() end
+
+-- your values before a change, so Undo can bring them back
+local function remember()
+  local u, uu = {}, {}
+  for k, v in pairs(user) do u[k] = v end
+  for k, v in pairs(userUnit) do uu[k] = v end
+  history[#history + 1] = { u, uu }
+  if #history > 30 then table.remove(history, 1) end
+end
+local function undo()
+  local h = table.remove(history)
+  if not h then note = 'Nothing to undo.'; platform.window:invalidate(); return end
+  user, userUnit = h[1], h[2]; note = 'Undone.'; refresh()
+end
 
 ------------------------------------------------------------------ drawing
 local function setColor(gc, c) gc:setColorRGB(c[1], c[2], c[3]) end
@@ -259,27 +317,43 @@ local function fit(gc, s, w)
   while #s > 1 and gc:getStringWidth(s .. '…') > w do s = s:sub(1, -2); while #s > 0 and s:byte(#s) >= 128 and s:byte(#s) < 192 do s = s:sub(1, -2) end end
   return s .. '…'
 end
+-- a symbol: its base, with any _x inside it (E_c−E_Fi) and its subscript drawn small and low
 local function drawSym(gc, qi, x, y)
   local q = Q[qi]
-  gc:setFont('serif', 'r', 11); gc:drawString(q[1], x, y, 'top')
-  local w = gc:getStringWidth(q[1])
-  if q[2] ~= '' then gc:setFont('serif', 'r', 8); gc:drawString(q[2], x + w, y + 6, 'top'); w = w + gc:getStringWidth(q[2]) end
+  local w = 0
+  local function part(t, small) if t == '' then return end; gc:setFont('serif', 'r', small and 8 or 11); gc:drawString(t, x + w, y + (small and 6 or 0), 'top'); w = w + gc:getStringWidth(t) end
+  local b = q[1]
+  while true do
+    local i, j, sub = b:find('_([%w]+)')
+    if not i then part(b, false); break end
+    part(b:sub(1, i - 1), false); part(sub, true); b = b:sub(j + 1)
+  end
+  part(q[2], true)
   return w
+end
+local function footer(gc, text)
+  setColor(gc, HEAD); gc:fillRect(0, H - 14, W, 14); setColor(gc, MUTE); gc:setFont('sansserif', 'r', 8)
+  gc:drawString(fit(gc, text, W - 8), 4, H - 13, 'top')
+end
+local function header(gc, text)
+  setColor(gc, ACC); gc:fillRect(0, 0, W, 18)
+  gc:setColorRGB(255, 255, 255); gc:setFont('sansserif', 'b', 10)
+  gc:drawString(fit(gc, text, W - 8), 4, 2, 'top')
 end
 
 local function paintList(gc)
-  setColor(gc, ACC); gc:fillRect(0, 0, W, 18)
-  gc:setColorRGB(255, 255, 255); gc:setFont('sansserif', 'b', 10)
-  local t = {}
-  for i = 1, 3 do if topics[i] then t[#t + 1] = TOPIC_NAME[i] end end
-  gc:drawString(search ~= '' and ('Search: ' .. search .. '_') or 'Solver: ' .. (#t == 3 and 'optics, optoelectronics, semis' or table.concat(t, ', ')), 4, 2, 'top')
+  local on, n = {}, 0
+  for i = 1, #TOPICS do if topics[i] then on[#on + 1] = TOPIC_NAME[i] end end
+  header(gc, search ~= '' and ('Search: ' .. search .. '_') or focusF and ('Formula · esc: all variables') or (APP_TITLE .. (#on < #TOPICS and ': ' .. table.concat(on, ', ') or '')))
   local vis = floor((H - 18 - 14) / ROW)
   if sel < top then top = sel end
   if sel > top + vis - 1 then top = sel - vis + 1 end
   for i = top, math.min(#rows, top + vis - 1) do
     local r = rows[i]; local y = 18 + (i - top) * ROW
     if r.head then
-      setColor(gc, HEAD); gc:fillRect(0, y, W, ROW); setColor(gc, MUTE); gc:setFont('sansserif', 'b', 9); gc:drawString(r.head, 4, y + 2, 'top')
+      setColor(gc, HEAD); gc:fillRect(0, y, W, ROW); setColor(gc, MUTE); gc:setFont('sansserif', 'b', 9); gc:drawString(fit(gc, r.head, W - 8), 4, y + 2, 'top')
+    elseif r.eq then
+      setColor(gc, INK); gc:setFont('serif', 'r', 10); gc:drawString(fit(gc, r.eq, W - 8), 4, y + 1, 'top')
     else
       local qi = r.qi; local k = known[qi]
       if i == sel then setColor(gc, SELBG); gc:fillRect(0, y, W, ROW) end
@@ -288,24 +362,23 @@ local function paintList(gc)
       local val = ignored[qi] and 'ignored' or (k and showVal(qi, k.v) or '—')
       gc:setFont('sansserif', k and k.src == 'calc' and 'b' or 'r', 10)
       local vw = gc:getStringWidth(val)
-      setColor(gc, k and (k.src == 'calc' and ACC or k.src == 'const' and CONST) or (k and INK) or MUTE)
-      if not k then setColor(gc, MUTE) elseif k.src == 'user' then setColor(gc, INK) end
+      if not k then setColor(gc, MUTE) elseif k.src == 'user' then setColor(gc, INK) elseif k.src == 'calc' then setColor(gc, ACC) else setColor(gc, CONST) end
       gc:drawString(val, W - 4 - vw, y + 1, 'top')
       setColor(gc, MUTE); gc:setFont('sansserif', 'r', 9)
       local nx = math.max(52, sw + 10)
       gc:drawString(fit(gc, Q[qi][3], W - 8 - vw - nx), nx, y + 2, 'top')
     end
   end
-  setColor(gc, HEAD); gc:fillRect(0, H - 14, W, 14); setColor(gc, MUTE); gc:setFont('sansserif', 'r', 8)
-  gc:drawString(note or 'enter: set · type: search · ◀▶ unit · menu: options', 4, H - 13, 'top')
+  footer(gc, note or 'enter: set · type a name or kappa, lambda… to search · ◀▶ unit · menu')
 end
 
 local function paintEdit(gc)
   local qi = edit.qi; local q = Q[qi]
   setColor(gc, BG); gc:fillRect(0, 0, W, H)
-  setColor(gc, ACC); gc:fillRect(0, 0, W, 18); gc:setColorRGB(255, 255, 255); gc:setFont('sansserif', 'b', 10)
-  gc:drawString(fit(gc, q[3], W - 8), 4, 2, 'top')
+  header(gc, q[3])
   setColor(gc, INK); local sw = drawSym(gc, qi, 8, 26); gc:setFont('serif', 'r', 11); gc:drawString(' =', 8 + sw, 26, 'top')
+  local k = known[qi]
+  if k then setColor(gc, MUTE); gc:setFont('sansserif', 'r', 9); local t = 'now: ' .. showVal(qi, k.v) .. (k.src == 'calc' and ' (calculated)' or k.src == 'const' and ' (constant)' or ''); gc:drawString(fit(gc, t, W - 60 - sw), 40 + sw, 28, 'top') end
   setColor(gc, ACC); gc:drawRect(6, 46, W - 12, 22)
   setColor(gc, INK); gc:setFont('sansserif', 'r', 12); gc:drawString(edit.buf .. '|', 10, 49, 'top')
   local us = q[7]
@@ -326,9 +399,8 @@ local function paintEdit(gc)
     words[#words + 1] = cur
     for _, l in ipairs(words) do if y < H - 28 then gc:drawString(l, 8, y, 'top'); y = y + 12 end end
   end
-  if edit.err then setColor(gc, BAD); gc:drawString(edit.err, 8, H - 28, 'top') end
-  setColor(gc, HEAD); gc:fillRect(0, H - 14, W, 14); setColor(gc, MUTE); gc:setFont('sansserif', 'r', 8)
-  gc:drawString('enter: OK (empty clears) · ◀▶ unit · esc: cancel', 4, H - 13, 'top')
+  if edit.err then setColor(gc, BAD); gc:drawString(fit(gc, edit.err, W - 16), 8, H - 28, 'top') end
+  footer(gc, 'enter: OK · ◀▶ unit · esc: cancel (your value stays)')
 end
 
 local function wrap(gc, s, w)
@@ -382,17 +454,48 @@ local function paintDetail(gc)
     if l.t == 'h' or l.t == 'b' then y = y + 2 end
   end
   detail.max = math.max(0, y + detail.scroll - (H - 20))
-  setColor(gc, HEAD); gc:fillRect(0, H - 14, W, 14); setColor(gc, MUTE); gc:setFont('sansserif', 'r', 8)
-  gc:drawString('▲▼ scroll · enter: use my own value · esc: back', 4, H - 13, 'top')
+  footer(gc, mode == 'detail' and '▲▼ scroll · enter: use my own value · esc: back' or '▲▼ scroll · esc: back')
+end
+
+------------------------------------------------------------------ picking a formula
+local FHAY = {}
+local function fpBuild()
+  fp.list = {}
+  for fi = 1, #F do
+    if active(fi) then
+      local f = F[fi]
+      if not FHAY[fi] then FHAY[fi] = lower(f[1] .. ' ' .. f[3] .. ' ' .. f[4] .. ' ' .. greekWords(f[4])) end
+      if fp.search == '' or hasAll(FHAY[fi], fp.search) then fp.list[#fp.list + 1] = fi end
+    end
+  end
+  fp.sel = math.min(math.max(fp.sel, 1), math.max(#fp.list, 1))
+end
+local FROW = 26
+local function paintPick(gc)
+  setColor(gc, BG); gc:fillRect(0, 0, W, H)
+  header(gc, fp.search ~= '' and ('Find formula: ' .. fp.search .. '_') or ('Pick a formula (' .. #fp.list .. ') · type to search'))
+  local vis = floor((H - 18 - 14) / FROW)
+  if fp.sel < fp.top then fp.top = fp.sel end
+  if fp.sel > fp.top + vis - 1 then fp.top = fp.sel - vis + 1 end
+  if #fp.list == 0 then setColor(gc, MUTE); gc:setFont('sansserif', 'r', 10); gc:drawString('No formula matches.', 6, 24, 'top') end
+  for i = fp.top, math.min(#fp.list, fp.top + vis - 1) do
+    local f = F[fp.list[i]]; local y = 18 + (i - fp.top) * FROW
+    if i == fp.sel then setColor(gc, SELBG); gc:fillRect(0, y, W, FROW) end
+    setColor(gc, INK); gc:setFont('sansserif', 'b', 9); gc:drawString(fit(gc, f[1], W - 8), 4, y + 1, 'top')
+    setColor(gc, MUTE); gc:setFont('serif', 'r', 9); gc:drawString(fit(gc, f[4], W - 8), 4, y + 13, 'top')
+  end
+  footer(gc, 'enter: show its variables · esc: back')
 end
 
 local HELP = {
-  { 'h', 'CalcShelf Solver' },
-  { 'p', 'Every optics, optoelectronics and semiconductor formula from CalcShelf, in one list. Enter the values you know: each formula left with one unknown is solved, and its result feeds the others.' },
+  { 'h', APP_TITLE },
+  { 'p', APP_ABOUT },
   { 's', 'Keys' },
-  { 'p', '▲▼ move · enter: set a value (or show how a result was found) · start typing a number to set the selected value · type letters to search · ◀▶ change the unit shown · del: clear a value · esc: clear the search.' },
+  { 'p', '▲▼ move · enter: set a value (on a calculated value: how it was found) · start typing a number to set the selected value · type letters to search: a symbol, a name, or a Greek letter by name (kappa, lambda, mu, tau…), several words at once · ◀▶ change the unit · tab: next section · esc: clear the search, leave a formula.' },
+  { 's', 'Your values stay until you change them' },
+  { 'p', 'del only edits a search. To remove a value use menu > Values > Clear this value. Reset all values asks twice. Undo brings back the values before your last change.' },
   { 's', 'Menu' },
-  { 'p', 'Reset all values, clear or ignore a variable, choose the topics, list the formulas that use a variable.' },
+  { 'p', 'Values: undo, clear, reset, ignore a variable. Show: pick a formula and fill in its variables, how a value was found, the formulas with a variable. Topics: which parts of the sheet are used.' },
   { 's', 'Values are in the unit shown when you enter them; ◀▶ in the entry box changes it. You can type expressions such as 1550e-9 or 2*pi.' },
   { 's', 'github.com/netadmindave/CalcShelf · GPL-3.0' },
 }
@@ -400,7 +503,7 @@ local HELP = {
 function on.paint(gc)
   W, H = platform.window:width(), platform.window:height()
   setColor(gc, BG); gc:fillRect(0, 0, W, H)
-  if mode == 'edit' then paintEdit(gc) elseif mode == 'detail' or mode == 'help' or mode == 'flist' then paintDetail(gc) else paintList(gc) end
+  if mode == 'edit' then paintEdit(gc) elseif mode == 'pick' then paintPick(gc) elseif mode == 'detail' or mode == 'help' or mode == 'flist' then paintDetail(gc) else paintList(gc) end
 end
 
 ------------------------------------------------------------------ actions
@@ -417,7 +520,8 @@ end
 local function commitEdit()
   local qi = edit.qi
   local s = edit.buf:gsub('^%s+', ''):gsub('%s+$', '')
-  if s == '' then user[qi] = nil; userUnit[qi] = nil; mode = 'list'; refresh(); return end
+  -- an empty entry changes nothing: clearing is a menu choice, so a stray enter never loses a value
+  if s == '' then mode = 'list'; note = user[qi] and 'Unchanged. To clear it: menu > Values > Clear this value.' or nil; platform.window:invalidate(); return end
   local v = tonumber(s)
   if not v and math.eval then
     local ok, r = pcall(math.eval, s)
@@ -425,12 +529,14 @@ local function commitEdit()
   end
   if not v or not finite(v) then edit.err = 'Not a number: ' .. s; platform.window:invalidate(); return end
   local u = Q[qi][7][edit.unit]
+  remember()
   user[qi] = v * (u and u[2] or 1); userUnit[qi] = edit.unit; unitSel[qi] = edit.unit
+  -- back to the overview after a search, with the new value under Your values
+  if search ~= '' then search = ''; note = 'Set. Type the next name to find it, or ▲▼.' else note = nil end
   mode = 'list'; refresh()
 end
 local function showDetail(qi)
   detail.qi = qi; detail.scroll = 0
-  local gc = nil
   detail.lines = detailLines(qi); mode = 'detail'; platform.window:invalidate()
 end
 local function showLines(L, m) detail.lines = {}; for _, l in ipairs(L) do detail.lines[#detail.lines + 1] = { t = l[1], s = l[2] } end detail.scroll = 0; mode = m; platform.window:invalidate() end
@@ -442,33 +548,49 @@ local function formulasOf(qi)
   end
   showLines(L, 'flist')
 end
+local function openPick() fp.search = ''; fp.sel = 1; fp.top = 1; fpBuild(); mode = 'pick'; platform.window:invalidate() end
+local function pickFormula()
+  local fi = fp.list[fp.sel]; if not fi then return end
+  focusF = fi; search = ''; mode = 'list'; note = 'Fill in what you know; the rest is calculated.'; buildRows()
+  for i, r in ipairs(rows) do if r.qi then sel = i; break end end
+  platform.window:invalidate()
+end
 
 ------------------------------------------------------------------ keys
+local function dropLast(s) s = s:sub(1, -2); while #s > 0 and s:byte(#s) >= 128 and s:byte(#s) < 192 do s = s:sub(1, -2) end return s end
 function on.charIn(ch)
   if ch == '−' or ch == '‒' then ch = '-' elseif ch == 'ᴇ' or ch == 'E' and mode == 'edit' then ch = 'e' elseif ch == '×' then ch = '*' elseif ch == '÷' then ch = '/' end
   if mode == 'edit' then edit.buf = edit.buf .. ch; edit.err = nil; platform.window:invalidate(); return end
+  if mode == 'pick' then if ch:match('^[%w%s%p]$') or ch:byte(1) >= 128 then fp.search = fp.search .. ch; fp.sel = 1; fpBuild(); platform.window:invalidate() end return end
   if mode ~= 'list' then return end
-  note = nil
+  note = nil; confirmReset = false
   if search == '' and ch:match('^[%d%.%-]$') and selQ() then startEdit(selQ(), ch); return end
   if ch:match('^[%w%s%p]$') or ch:byte(1) >= 128 then search = search .. ch; buildRows(); platform.window:invalidate() end
 end
 function on.backspaceKey()
-  if mode == 'edit' then edit.buf = edit.buf:sub(1, -2); while #edit.buf > 0 and edit.buf:byte(#edit.buf) >= 128 and edit.buf:byte(#edit.buf) < 192 do edit.buf = edit.buf:sub(1, -2) end; platform.window:invalidate(); return end
+  if mode == 'edit' then edit.buf = dropLast(edit.buf); platform.window:invalidate(); return end
+  if mode == 'pick' then fp.search = dropLast(fp.search); fpBuild(); platform.window:invalidate(); return end
   if mode ~= 'list' then return end
-  if search ~= '' then search = search:sub(1, -2); buildRows(); platform.window:invalidate(); return end
-  local qi = selQ(); if qi and user[qi] then user[qi] = nil; userUnit[qi] = nil; refresh() end
+  if search ~= '' then search = dropLast(search); buildRows(); platform.window:invalidate(); return end
+  -- del never removes a value by itself
+  if user[selQ() or 0] then note = 'To clear a value: menu > Values > Clear this value.'; platform.window:invalidate() end
 end
 function on.clearKey()
   if mode == 'edit' then edit.buf = ''; platform.window:invalidate(); return end
+  if mode == 'pick' then fp.search = ''; fpBuild(); platform.window:invalidate(); return end
   if mode == 'list' then search = ''; buildRows(); platform.window:invalidate() end
 end
 function on.escapeKey()
-  if mode == 'list' then if search ~= '' then search = ''; buildRows() end; note = nil
+  if mode == 'list' then
+    if search ~= '' then search = ''; buildRows() elseif focusF then focusF = nil; buildRows() end
+    note = nil; confirmReset = false
+  elseif mode == 'pick' and fp.search ~= '' then fp.search = ''; fpBuild()
   else mode = 'list' end
   platform.window:invalidate()
 end
 function on.enterKey()
   if mode == 'edit' then commitEdit(); return end
+  if mode == 'pick' then pickFormula(); return end
   if mode == 'detail' then startEdit(detail.qi); return end
   if mode ~= 'list' then mode = 'list'; platform.window:invalidate(); return end
   local qi = selQ(); if not qi then return end
@@ -481,8 +603,14 @@ local function move(d)
   if i >= 1 and i <= #rows then sel = i end
   platform.window:invalidate()
 end
-function on.arrowUp() if mode == 'list' then move(-1) elseif mode ~= 'edit' then detail.scroll = math.max(0, detail.scroll - 16); platform.window:invalidate() end end
-function on.arrowDown() if mode == 'list' then move(1) elseif mode ~= 'edit' then detail.scroll = math.min(detail.max or 0, detail.scroll + 16); platform.window:invalidate() end end
+function on.arrowUp()
+  if mode == 'list' then move(-1) elseif mode == 'pick' then fp.sel = math.max(1, fp.sel - 1); platform.window:invalidate()
+  elseif mode ~= 'edit' then detail.scroll = math.max(0, detail.scroll - 16); platform.window:invalidate() end
+end
+function on.arrowDown()
+  if mode == 'list' then move(1) elseif mode == 'pick' then fp.sel = math.min(#fp.list, fp.sel + 1); platform.window:invalidate()
+  elseif mode ~= 'edit' then detail.scroll = math.min(detail.max or 0, detail.scroll + 16); platform.window:invalidate() end
+end
 local function cycleUnit(d)
   if mode == 'edit' then
     local n = #Q[edit.qi][7]; if n > 0 then edit.unit = (edit.unit - 1 + d) % n + 1 end
@@ -498,6 +626,11 @@ function on.arrowLeft() cycleUnit(-1) end
 function on.arrowRight() cycleUnit(1) end
 function on.tabKey() if mode == 'list' then for i = sel + 1, #rows do if rows[i].head then for j = i + 1, #rows do if rows[j].qi then sel = j; platform.window:invalidate(); return end end end end; for j = 1, #rows do if rows[j].qi then sel = j; break end end; platform.window:invalidate() end end
 function on.mouseDown(x, y)
+  if mode == 'pick' then
+    local i = fp.top + floor((y - 18) / FROW)
+    if y >= 18 and y <= H - 14 and fp.list[i] then if i == fp.sel then pickFormula() else fp.sel = i; platform.window:invalidate() end end
+    return
+  end
   if mode ~= 'list' then return end
   local i = top + floor((y - 18) / ROW)
   if y < 18 or y > H - 14 or not rows[i] or not rows[i].qi then return end
@@ -505,41 +638,55 @@ function on.mouseDown(x, y)
 end
 
 ------------------------------------------------------------------ menu
-local function resetAll() user, userUnit = {}, {}; note = 'All values cleared.'; refresh() end
-local function clearSel() local qi = selQ(); if qi then user[qi] = nil; userUnit[qi] = nil; refresh() end end
+local function resetAll()
+  -- asks twice: the first choice only warns
+  if not confirmReset then confirmReset = true; mode = 'list'; note = 'Choose Reset all values again to clear every value (Undo can bring them back).'; platform.window:invalidate(); return end
+  confirmReset = false; remember(); user, userUnit = {}, {}; note = 'All values cleared. menu > Values > Undo brings them back.'; mode = 'list'; refresh()
+end
+local function clearSel() local qi = selQ(); if qi and user[qi] then remember(); user[qi] = nil; userUnit[qi] = nil; note = 'Cleared. Undo brings it back.'; refresh() end end
 local function ignoreSel() local qi = selQ(); if qi then ignored[qi] = not ignored[qi] or nil; note = ignored[qi] and 'Ignored: formulas with it are not used.' or 'No longer ignored.'; refresh() end end
 local registerMenu
-local function setTopic(i) return function() topics[i] = not topics[i]; local any = false; for t = 1, 3 do any = any or topics[t] end; if not any then topics[i] = true end; registerMenu(); refresh() end end
+local function anyTopic() for t = 1, #TOPICS do if topics[t] then return true end end return false end
+local function setTopic(i) return function() topics[i] = not topics[i]; if not anyTopic() then topics[i] = true end; registerMenu(); refresh() end end
 function registerMenu()
-  local function mark(i) return (topics[i] and '✓ ' or '    ') .. TOPIC_NAME[i] end
+  local tm = { 'Topics' }
+  for i = 1, #TOPICS do tm[#tm + 1] = { (topics[i] and '✓ ' or '    ') .. TOPIC_NAME[i], setTopic(i) } end
+  tm[#tm + 1] = { 'All topics', function() for i = 1, #TOPICS do topics[i] = true end; registerMenu(); refresh() end }
   toolpalette.register({
-    { 'Values', { 'Reset all values', resetAll }, { 'Clear this value', clearSel }, { 'Ignore / use this variable', ignoreSel } },
-    { 'Topics', { mark(1), setTopic(1) }, { mark(2), setTopic(2) }, { mark(3), setTopic(3) },
-      { 'All topics', function() topics = { true, true, true }; registerMenu(); refresh() end } },
-    { 'Show', { 'How this was found', function() local qi = selQ(); if qi then showDetail(qi) end end },
+    { 'Values', { 'Undo last change', undo }, { 'Clear this value', clearSel }, { 'Reset all values', resetAll }, { 'Ignore / use this variable', ignoreSel } },
+    { 'Show', { 'Pick a formula…', openPick }, { 'How this was found', function() local qi = selQ(); if qi then showDetail(qi) end end },
       { 'Formulas with this variable', function() local qi = selQ(); if qi then formulasOf(qi) end end },
+      { 'All variables', function() focusF = nil; search = ''; mode = 'list'; buildRows(); platform.window:invalidate() end },
       { 'Help', function() showLines(HELP, 'help') end } },
+    tm,
   })
 end
 
 ------------------------------------------------------------------ saved with the document
 function on.save()
-  local u, uu, us, ig = {}, {}, {}, {}
+  local u, uu, us, ig, tp = {}, {}, {}, {}, {}
   for k, v in pairs(user) do u[tostring(k)] = v end
   for k, v in pairs(userUnit) do uu[tostring(k)] = v end
   for k, v in pairs(unitSel) do us[tostring(k)] = v end
   for k in pairs(ignored) do ig[#ig + 1] = k end
-  return { user = u, userUnit = uu, unitSel = us, ignored = ig, topics = { topics[1] and 1 or 0, topics[2] and 1 or 0, topics[3] and 1 or 0 } }
+  for i = 1, #TOPICS do tp[i] = topics[i] and 1 or 0 end
+  return { user = u, userUnit = uu, unitSel = us, ignored = ig, topics = tp, data = DATA_ID }
 end
 function on.restore(s)
   if type(s) ~= 'table' then return end
-  for k, v in pairs(s.user or {}) do user[tonumber(k)] = v end
+  -- values saved by a different formula set (another build) would land on the wrong variables
+  if s.data and s.data ~= DATA_ID then return end
+  for k, v in pairs(s.user or {}) do if Q[tonumber(k)] then user[tonumber(k)] = v end end
   for k, v in pairs(s.userUnit or {}) do userUnit[tonumber(k)] = v end
   for k, v in pairs(s.unitSel or {}) do unitSel[tonumber(k)] = v end
   for _, k in ipairs(s.ignored or {}) do ignored[k] = true end
-  if s.topics then for i = 1, 3 do topics[i] = s.topics[i] ~= 0 end end
+  if s.topics then for i = 1, #TOPICS do if s.topics[i] ~= nil then topics[i] = s.topics[i] ~= 0 end end end
   registerMenu(); refresh()
 end
 
 registerMenu()
 solve(); buildRows()
+
+-- for the tests
+function resetForTest() user, userUnit, history = {}, {}, {} end
+function stateForTest() return user, mode, note, rows, focusF, fp end
