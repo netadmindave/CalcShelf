@@ -146,7 +146,7 @@ function solve()
         for k, qi in ipairs(f[5]) do
           local kn = known[qi]
           if not kn then n = n + 1; unk = k; if n > 1 then break end
-          elseif kn.src ~= 'const' and not Q[qi][10] then real = true end
+          elseif kn.src == 'user' or (kn.src ~= 'const' and not Q[qi][10]) then real = true end   -- a context value (T) you typed counts
         end
         if n == 1 and real then
           local qi = f[5][unk]; local skip = Q[qi][9] or failed[fi .. ':' .. unk] or f[7][unk] == false
