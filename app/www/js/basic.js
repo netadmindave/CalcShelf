@@ -58,17 +58,16 @@
         b.addEventListener('contextmenu', (e) => e.preventDefault());
         keys.append(b); return b;
       };
-      for (const row of [['7', '8', '9', '÷'], ['4', '5', '6', '×'], ['1', '2', '3', '−'], ['0', '.', '⌫', '+']]) {
-        for (const k of row) {
-          if (OPS[k]) K(k, 'op', () => this.op(k));
-          else if (k === '⌫') {
-            let t; const b = K('⌫', 'bs', () => { this.back(); clearTimeout(t); t = setTimeout(() => this.clear(), 600); });
-            b.setAttribute('aria-label', 'Backspace, hold to clear');
-            const c = () => clearTimeout(t); b.addEventListener('pointerup', c); b.addEventListener('pointerleave', c); b.addEventListener('pointercancel', c);
-          } else K(k, 'num', () => this.digit(k));
-        }
+      // like a phone calculator: backspace across the top, operators down the right, = at the bottom right
+      for (const k of ['⌫', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '=']) {
+        if (OPS[k]) K(k, 'op', () => this.op(k));
+        else if (k === '=') K('=', 'eq', () => this.enter()).setAttribute('aria-label', 'enter');
+        else if (k === '⌫') {
+          let t; const b = K('⌫', 'bs', () => { this.back(); clearTimeout(t); t = setTimeout(() => this.clear(), 600); });
+          b.setAttribute('aria-label', 'Backspace, hold to clear');
+          const c = () => clearTimeout(t); b.addEventListener('pointerup', c); b.addEventListener('pointerleave', c); b.addEventListener('pointercancel', c);
+        } else K(k, k === '0' ? 'num zero' : 'num', () => this.digit(k));
       }
-      K('enter', 'eq', () => this.enter());
       this.root.append(scr, keys);
       this.root.tabIndex = 0;
       this.root.addEventListener('keydown', (e) => {
@@ -109,7 +108,7 @@
       this.render(); this.app.saveSoon();
     }
     render() {
-      this.tapeEl.innerHTML = ''; for (const l of this.tape.slice(-6)) this.tapeEl.append(el('div', { text: l }));
+      this.tapeEl.innerHTML = ''; for (const l of this.tape.slice(-8)) this.tapeEl.append(el('div', { text: l }));
       const shown = this.done ? fmt(+this.expr.replace('−', '-')) : pretty(this.expr);
       this.exprEl.innerHTML = ''; this.exprEl.append(el('span', { text: shown || '0' }));
       const n = shown.length; this.exprEl.style.fontSize = n > 16 ? '30px' : n > 11 ? '40px' : '52px';

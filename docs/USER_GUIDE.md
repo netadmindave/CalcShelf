@@ -191,7 +191,7 @@ Most items insert a template; fill in its boxes and press enter. The **catalog (
 Add these from **+**.
 
 - **Basic Calculator.**
-  - A plain four-function calculator with big keys: digits, decimal point, + − × ÷, backspace and **enter**.
+  - A plain four-function calculator laid out like a phone calculator: large round keys for the digits and decimal point, a wide **⌫** across the top, + − × ÷ down the right and **=** (enter) at the bottom right.
   - × and ÷ are worked before + and −. A live answer shows under the entry as you type.
   - **⌫** deletes one character; hold it to clear. The last results stay above the display.
   - After **enter**, an operator carries on from the answer and a digit starts fresh.
