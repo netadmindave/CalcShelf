@@ -536,9 +536,10 @@ textarea.nc-in { resize: vertical; min-height: 84px; }
 .bc-keys { flex: 0 0 auto; height: min(59dvh, calc(100dvh - 230px)); touch-action: none; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(5, 1fr); gap: 9px 8px; padding: 6px 8px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 .bc-k { border: 0; border-radius: 999px; font: 400 38px/1 var(--font); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; transition: filter .08s; }
 .bc-k.num { background: var(--bc-num); color: var(--ink); }
-.bc-k.zero { grid-column: span 2; }
 .bc-k.op { background: var(--bc-op); color: var(--ink); font-size: 42px; }
-.bc-k.bs { grid-column: span 3; background: var(--bc-bs); color: var(--bc-bs-ink); font-size: 36px; }
+.bc-k.bs { font-size: 34px; }
+.bc-k.fn { font-size: 36px; }
+.bc-k.ac { background: var(--bc-bs); color: var(--bc-bs-ink); font-size: 36px; }
 .bc-k.eq { background: var(--bc-eq); color: var(--bc-eq-ink); font-size: 42px; }
 .bc-k.down { filter: brightness(.8); }
 .page.basic { --bc-num: #EEF1F5; --bc-op: #DCE4EE; --bc-bs: #C9DDF2; --bc-bs-ink: #0F3D66; --bc-eq: #E3DDFB; --bc-eq-ink: #3B3363; }

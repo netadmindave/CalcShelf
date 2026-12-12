@@ -15,7 +15,15 @@ with sync_playwright() as p:
     print('typed', pg.inner_text('.bc-expr'))
     pg.tap('.page.basic .bc-k.eq'); pg.wait_for_timeout(200)
     got = pg.inner_text('.bc-expr'); print('answer', got); assert got == '3,868.5', got
-    pg.screenshot(path='/tmp/basic_touch.png'); pg.wait_for_timeout(1200)
+    pg.screenshot(path='/tmp/basic_touch.png')
+    # AC, ( ), % : (2+3)×4 = 20, then 50+10% = 55
+    def keys(seq):
+        for k in seq: pg.tap(f".page.basic .bc-k[aria-label='{k}']")
+    keys(['AC', 'brackets', '2', '+', '3', 'brackets', '×', '4']); pg.tap('.page.basic .bc-k.eq')
+    got = pg.inner_text('.bc-expr'); print('brackets', got); assert got == '20', got
+    keys(['AC', '5', '0', '+', '1', '0', '%']); pg.tap('.page.basic .bc-k.eq')
+    got = pg.inner_text('.bc-expr'); print('percent', got); assert got == '55', got
+    pg.wait_for_timeout(1200)
     pg.reload(); pg.wait_for_timeout(3000)
     print(pg.evaluate("App.pages.map(p=>p.kind)"), pg.inner_text('.bc-tape'))
     print('errors', errs); assert not errs

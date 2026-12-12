@@ -1,33 +1,54 @@
-/* Basic: a plain four-function calculator with big keys. Digits, ., the four operations, backspace and enter.
-   × and ÷ before + and −. Hold ⌫ to clear. The last lines stay above the display. */
+/* Basic: a phone-style calculator with big keys. AC, ( ), %, digits, ., the four operations, backspace and =.
+   × and ÷ before + and −; a + b% adds b percent of a. Hold ⌫ to clear. The last lines stay above the display. */
 (function (root) {
   'use strict';
   const { el } = UI;
   const haptic = UI.haptic || (() => {});
   const OPS = { '+': '+', '−': '-', '×': '*', '÷': '/' };
 
-  // tokens: numbers and operators; × ÷ first, then + −, left to right
+  // recursive descent: expr = term (± term)*, term = factor (×÷ factor)*, factor = −factor | (expr) or number, then %s.
+  // a + b% and a − b% mean a ± b% of a, as on phone calculators; elsewhere b% is b/100.
+  // Unclosed brackets close at the end and a trailing operator is ignored, so the live answer works while typing.
   function evaluate(s) {
-    const t = s.match(/\d*\.?\d+(?:e[-+]?\d+)?|\d+\.|[+−×÷]/g) || [];
+    let t = s.match(/\d*\.?\d+(?:e[-+]?\d+)?|\d+\.|[+−×÷()%]/g) || [];
+    while (t.length && /^[+−×÷(]$/.test(t[t.length - 1])) t.pop();
     if (!t.length) return null;
-    const num = [], ops = [];
-    let neg = false, expect = true;
-    for (const x of t) {
-      if (expect) {
-        if (x === '−') { neg = !neg; continue; }
-        if (OPS[x]) return null;
-        num.push((neg ? -1 : 1) * parseFloat(x)); neg = false; expect = false;
-      } else { if (!OPS[x]) return null; ops.push(x); expect = true; }
+    let i = 0, bad = false;
+    const peek = () => t[i];
+    function factor() {
+      const x = t[i];
+      if (x === '−') { i++; const f = factor(); return { v: -f.v, pct: f.pct }; }
+      if (x === '+') { i++; return factor(); }
+      let v;
+      if (x === '(') { i++; v = expr(); if (peek() === ')') i++; }
+      else if (x !== undefined && /\d|\./.test(x)) { i++; v = parseFloat(x); }
+      else { bad = true; i++; return { v: NaN }; }
+      let pct = false;
+      while (peek() === '%') { i++; v /= 100; pct = true; }
+      return { v, pct };
     }
-    if (expect) ops.pop();          // a trailing operator is ignored
-    const n2 = [num[0]], o2 = [];
-    ops.forEach((o, i) => {
-      const b = num[i + 1];
-      if (o === '×') n2[n2.length - 1] *= b; else if (o === '÷') n2[n2.length - 1] /= b; else { o2.push(o); n2.push(b); }
-    });
-    let r = n2[0];
-    o2.forEach((o, i) => { r = o === '+' ? r + n2[i + 1] : r - n2[i + 1]; });
-    return r;
+    function term() {
+      let f = factor(), v = f.v, pct = f.pct;
+      for (;;) {
+        const o = peek();
+        if (o === '×' || o === '÷') { i++; const g = factor(); v = o === '×' ? v * g.v : v / g.v; pct = false; }
+        else if (o === '(' || (o !== undefined && /\d/.test(o))) { const g = factor(); v *= g.v; pct = false; }   // 2(3) is 2×3
+        else break;
+      }
+      return { v, pct };
+    }
+    function expr() {
+      let v = term().v;
+      while (peek() === '+' || peek() === '−') {
+        const o = t[i++], r = term(), d = r.pct ? v * r.v : r.v;
+        v = o === '+' ? v + d : v - d;
+      }
+      return v;
+    }
+    const v = expr();
+    while (peek() === ')') { i++; }
+    if (bad || i < t.length) return null;
+    return v;
   }
   function fmt(x) {
     if (x == null) return '';
@@ -58,21 +79,25 @@
         b.addEventListener('contextmenu', (e) => e.preventDefault());
         keys.append(b); return b;
       };
-      // like a phone calculator: backspace across the top, operators down the right, = at the bottom right
-      for (const k of ['⌫', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '=']) {
+      // like a phone calculator: AC ( ) % ÷ on top, operators down the right, 0 . ⌫ = along the bottom
+      for (const k of ['AC', '( )', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '⌫', '=']) {
         if (OPS[k]) K(k, 'op', () => this.op(k));
         else if (k === '=') K('=', 'eq', () => this.enter()).setAttribute('aria-label', 'enter');
+        else if (k === 'AC') K('AC', 'ac', () => this.clear()).setAttribute('aria-label', 'AC');
+        else if (k === '( )') K('( )', 'op fn', () => this.paren()).setAttribute('aria-label', 'brackets');
+        else if (k === '%') K('%', 'op fn', () => this.pct());
         else if (k === '⌫') {
-          let t; const b = K('⌫', 'bs', () => { this.back(); clearTimeout(t); t = setTimeout(() => this.clear(), 600); });
+          let t; const b = K('⌫', 'num bs', () => { this.back(); clearTimeout(t); t = setTimeout(() => this.clear(), 600); });
           b.setAttribute('aria-label', 'Backspace, hold to clear');
           const c = () => clearTimeout(t); b.addEventListener('pointerup', c); b.addEventListener('pointerleave', c); b.addEventListener('pointercancel', c);
-        } else K(k, k === '0' ? 'num zero' : 'num', () => this.digit(k));
+        } else K(k, 'num', () => this.digit(k));
       }
       this.root.append(scr, keys);
       this.root.tabIndex = 0;
       this.root.addEventListener('keydown', (e) => {
         const m = { '*': '×', '/': '÷', '-': '−', '+': '+', x: '×' }[e.key];
         if (/^[0-9.]$/.test(e.key)) this.digit(e.key); else if (m) this.op(m);
+        else if (e.key === '(' || e.key === ')') this.paren(e.key); else if (e.key === '%') this.pct();
         else if (e.key === 'Enter' || e.key === '=') this.enter(); else if (e.key === 'Backspace') this.back(); else if (e.key === 'Escape') this.clear(); else return;
         e.preventDefault();
       });
@@ -82,6 +107,7 @@
     onShow() { setTimeout(() => this.root.focus({ preventScroll: true }), 30); }
     digit(d) {
       if (this.done) { this.expr = ''; this.done = false; }
+      if (/[)%]$/.test(this.expr)) this.expr += '×';
       const cur = (this.expr.match(/[\d.]*$/) || [''])[0];
       if (d === '.' && cur.includes('.')) return;
       if (d === '.' && cur === '') d = '0.';
@@ -93,9 +119,24 @@
       this.done = false;
       if (this.expr === '' ) { if (o === '−') { this.expr = '−'; this.render(); } return; }
       const last = this.expr.slice(-1);
+      if (last === '(') { if (o === '−') { this.expr += o; this.render(); } return; }
       if (OPS[last]) { if (o === '−' && (last === '×' || last === '÷')) this.expr += o; else this.expr = this.expr.replace(/[+−×÷]+$/, '') + o; }
       else this.expr += o;
       this.render();
+    }
+    /** one key for both brackets: ( to start a group, ) once a group has something to close */
+    paren(want) {
+      if (this.done) this.done = false;
+      const open = (this.expr.match(/\(/g) || []).length - (this.expr.match(/\)/g) || []).length;
+      const last = this.expr.slice(-1);
+      const canClose = open > 0 && /[\d.)%]/.test(last);
+      if (want === ')' ? canClose : want !== '(' && canClose) this.expr += ')';
+      else if (want !== ')') { if (/[\d.)%]/.test(last)) this.expr += '×'; this.expr += '('; }
+      this.render();
+    }
+    pct() {
+      if (this.done) this.done = false;
+      if (/[\d.)]$/.test(this.expr)) { this.expr += '%'; this.render(); }
     }
     back() { if (this.done) { this.done = false; } this.expr = this.expr.slice(0, -1); this.render(); }
     clear() { this.expr = ''; this.done = false; this.render(); }
@@ -113,7 +154,7 @@
       this.exprEl.innerHTML = ''; this.exprEl.append(el('span', { text: shown || '0' }));
       const n = shown.length; this.exprEl.style.fontSize = n > 16 ? '30px' : n > 11 ? '40px' : '52px';
       // a live preview of the answer while typing
-      const live = !this.done && /[+−×÷]\d/.test(this.expr.replace(/^−/, '')) ? evaluate(this.expr) : null;
+      const live = !this.done && /[+−×÷(%]/.test(this.expr.replace(/^−/, '')) && /\d/.test(this.expr) ? evaluate(this.expr) : null;
       this.prevEl.textContent = live == null ? '' : '= ' + fmt(live);
       this.app.saveSoon();
     }
