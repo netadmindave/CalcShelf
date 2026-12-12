@@ -4,7 +4,7 @@ CalcShelf was called **CAS Touch** up to 2.6.1, and began as **TI-89 Touch** (1.
 
 ## Unreleased
 
-- **Basic Calculator tab:** + > Basic Calculator adds a plain four-function calculator with a short display and large keys: 0–9, the decimal point, + − × ÷, backspace (hold to clear) and enter. × and ÷ go before + and −, and the last few results stay above the display. Keys act the moment a finger touches them, so fast or slightly sliding taps are never dropped, and enter is a shorter bar under the keys.
+- **Basic Calculator tab:** + > Basic Calculator adds a plain four-function calculator with a short display and large keys: 0–9, the decimal point, + − × ÷, backspace (hold to clear) and enter. × and ÷ go before + and −, and the last few results stay above the display. Keys act the moment a finger touches them, so fast or slightly sliding taps are never dropped. The layout follows a phone calculator: round keys filling the lower ~60% of the screen, a wide ⌫ on top, operators down the right, a wide 0 and = at the bottom right.
 - **TI-Nspire solver, easier to use:**
   - **Search:** finds Greek letters by name (kappa, lambda or lamda, tau …), descriptions and several words at once, with name matches listed first.
   - **Pick a formula:** menu > Show > Pick a formula lists just that formula's variables.

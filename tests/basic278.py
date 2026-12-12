@@ -1,7 +1,7 @@
 # Basic Calculator tab: touch taps register on touch-down (fast and sliding taps too), sums, state kept on reload
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
-    b = p.chromium.launch(); c = b.new_context(viewport={'width': 412, 'height': 860}, has_touch=True, is_mobile=True, device_scale_factor=2); pg = c.new_page()
+    b = p.chromium.launch(); c = b.new_context(viewport={'width': 384, 'height': 790}, has_touch=True, is_mobile=True, device_scale_factor=2); pg = c.new_page()
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto('http://localhost:8091/index.html'); pg.wait_for_timeout(2500)
     pg.evaluate("App.addPage('basic')"); pg.wait_for_timeout(300)
