@@ -3,6 +3,7 @@
 (function (root) {
   'use strict';
   const { el } = UI;
+  const haptic = UI.haptic || (() => {});
   const OPS = { '+': '+', '−': '-', '×': '*', '÷': '/' };
 
   // tokens: numbers and operators; × ÷ first, then + −, left to right
@@ -49,14 +50,20 @@
       this.prevEl = el('div', { class: 'bc-prev' });
       const scr = el('div', { class: 'bc-screen' }, this.tapeEl, this.exprEl, this.prevEl);
       const keys = el('div', { class: 'bc-keys' });
-      const K = (label, cls, fn) => { const b = el('button', { class: 'bc-k ' + cls, text: label, 'aria-label': label }); b.onclick = fn; keys.append(b); return b; };
+      // keys act on touch-down, not on click: a click is dropped when the finger slides a little or two taps come fast
+      const K = (label, cls, fn) => {
+        const b = el('button', { class: 'bc-k ' + cls, text: label, 'aria-label': label, tabindex: '-1' });
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (e.button > 0) return; b.classList.add('down'); try { haptic(); } catch (x) { /* none */ } fn(e); });
+        const up = () => b.classList.remove('down'); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+        b.addEventListener('contextmenu', (e) => e.preventDefault());
+        keys.append(b); return b;
+      };
       for (const row of [['7', '8', '9', '÷'], ['4', '5', '6', '×'], ['1', '2', '3', '−'], ['0', '.', '⌫', '+']]) {
         for (const k of row) {
           if (OPS[k]) K(k, 'op', () => this.op(k));
           else if (k === '⌫') {
-            const b = K('⌫', 'bs', () => { if (this.held) { this.held = false; return; } this.back(); });
+            let t; const b = K('⌫', 'bs', () => { this.back(); clearTimeout(t); t = setTimeout(() => this.clear(), 600); });
             b.setAttribute('aria-label', 'Backspace, hold to clear');
-            let t; b.addEventListener('pointerdown', () => { this.held = false; t = setTimeout(() => { this.held = true; this.clear(); }, 550); });
             const c = () => clearTimeout(t); b.addEventListener('pointerup', c); b.addEventListener('pointerleave', c); b.addEventListener('pointercancel', c);
           } else K(k, 'num', () => this.digit(k));
         }
@@ -109,7 +116,7 @@
       // a live preview of the answer while typing
       const live = !this.done && /[+−×÷]\d/.test(this.expr.replace(/^−/, '')) ? evaluate(this.expr) : null;
       this.prevEl.textContent = live == null ? '' : '= ' + fmt(live);
-      this.app.saveSoon && this.app.saveSoon();
+      this.app.saveSoon();
     }
   }
   root.Basic = { BasicPage, evaluate };
