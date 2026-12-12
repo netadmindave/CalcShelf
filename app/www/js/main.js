@@ -17,6 +17,7 @@
     module: { name: 'Module', icon: Modules.ICONS.module, make: (a, s) => new Modules.ModulePage(a, s), menu: false },
     vsolve: { name: 'Variable Solver', icon: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 6h7M4 12h5M4 18h7"/><path d="M14 9l3 3-3 3M17 12h3"/><circle cx="12.5" cy="6" r="1"/></svg>', make: (a, s) => new VarSolver.VarSolverPage(a, s) },
     ode: { name: 'Differential Equations', icon: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 19c3-1 4.5-10 8-10s5 6 8 5"/><path d="M4.5 6.5l2.5-1.2M10 5.6h2.8M15.2 5.4l2.6.9"/></svg>', make: (a, s) => new Ode.OdePage(a, s) },
+    basic: { name: 'Basic Calculator', icon: '<svg class="ic" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.5 7.5h7M9 12h2M10 11v2M13.5 12h2M9 16.5h2M13.5 16h2M13.5 17h2"/></svg>', make: (a, s) => new Basic.BasicPage(a, s) },
     convert: { name: 'Unit Converter', icon: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></svg>', make: (a, s) => new ConverterPage(a, s) },
     emu: { name: 'Emulated calculator', icon: '<svg class="ic" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2"/><rect x="8.5" y="5" width="7" height="4.5" rx=".8"/><path d="M9 13h.01M12 13h.01M15 13h.01M9 16h.01M12 16h.01M15 16h.01"/></svg>', make: (a, s) => new EmuPage(a, s), menu: false },
   };
@@ -123,7 +124,7 @@
 
   const UNIQUE = new Set(['calc', 'emu']);
   const LCD_NAMES = { stn: 'Standard', paper: 'Paper', night: 'Night' };
-  const DEFAULT_NAMES = { calc: 'CAS', guide: 'Guide', graph: 'Graphs', lists: 'Lists', notes: 'Notes', prog: 'Program', convert: 'Convert', ode: 'DiffEq', vsolve: 'Solver' };
+  const DEFAULT_NAMES = { calc: 'CAS', guide: 'Guide', graph: 'Graphs', lists: 'Lists', notes: 'Notes', prog: 'Program', convert: 'Convert', ode: 'DiffEq', vsolve: 'Solver', basic: 'Basic' };
   const DEFAULT_SETTINGS = { angle: 'rad', digits: 6, fmt: 'norm', showDec: true, group: true, autoAns: true, calc: 'auto', complex: 'rect', theme: 'system', haptic: true, keypage: 'num', multiEmu: false };
 
   const App = {

@@ -190,6 +190,11 @@ Most items insert a template; fill in its boxes and press enter. The **catalog (
 
 Add these from **+**.
 
+- **Basic Calculator.**
+  - A plain four-function calculator with big keys: digits, decimal point, + − × ÷, backspace and **enter**.
+  - × and ÷ are worked before + and −. A live answer shows under the entry as you type.
+  - **⌫** deletes one character; hold it to clear. The last results stay above the display.
+  - After **enter**, an operator carries on from the answer and a digit starts fresh.
 - **Graphs.**
   - Plot functions; pan with one finger and pinch to zoom.
   - **Trace:** tap a curve.
