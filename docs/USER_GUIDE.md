@@ -191,10 +191,12 @@ Most items insert a template; fill in its boxes and press enter. The **catalog (
 Add these from **+**.
 
 - **Basic Calculator.**
-  - A plain four-function calculator laid out like a phone calculator: large round keys for the digits and decimal point, a wide **⌫** across the top, + − × ÷ down the right and **=** (enter) at the bottom right.
+  - A phone-style calculator with large round keys: **AC ( ) % ÷** on top, the digits, **+ − ×** down the right and **0 . ⌫ =** along the bottom.
   - × and ÷ are worked before + and −. A live answer shows under the entry as you type.
-  - **⌫** deletes one character; hold it to clear. The last results stay above the display.
-  - After **enter**, an operator carries on from the answer and a digit starts fresh.
+  - **( )** is one key: it opens a bracket, or closes one once there is something to close. Unclosed brackets close themselves at **=**. A number next to a bracket multiplies: 2(3+4) = 14.
+  - **%** divides by 100, except after + or −, where it is a percent of what comes before: 50 + 10% = 55, 50 − 10% = 45.
+  - **⌫** deletes one character; hold it to clear. **AC** clears the entry. The last results stay above the display.
+  - After **=**, an operator carries on from the answer and a digit starts fresh.
 - **Graphs.**
   - Plot functions; pan with one finger and pinch to zoom.
   - **Trace:** tap a curve.
